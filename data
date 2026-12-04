@@ -1,0 +1,42 @@
+---
+claimed_at: 2026-12-04T10:07:10Z
+claimed_by: ct-1204
+class: standard
+completed: 2026-12-04T10:07:10Z
+created: 2026-12-04T09:02:41Z
+id: 7
+priority: high
+started: 2026-12-04T10:07:10Z
+status: done
+tags:
+- cpantesters
+- tests
+title: '0.002 CPAN Testers: the FAIL reports of IO-Socket-HappyEyeballs 0.002'
+updated: 2026-12-04T10:07:10Z
+---
+
+IO-Socket-HappyEyeballs 0.002 on CPAN Testers (2026-12-04): 29 FAIL, 412 PASS. The causes below are grouped by the first failing file and its first message; they are leads, not findings.
+
+Groups (count, first failing file :: first message; perl/OS):
+ 28x t/04-unresolvable.t :: at t/04-unresolvable.t line 13.
+     5.12.5/linux, 5.28.3/freebsd, 5.30.3/freebsd, 5.32.1/linux(3), 5.36.0/linux, 5.38.2/freebsd, 5.38.2/linux, 5.40.0/freebsd, 5.40.0/linux, 5.40.1/linux, 5.40.3/freebsd(2), 5.42.0/freebsd(5), 5.42.0/linux(3), 5.43.7/linux, 5.43.8/freebsd, 5.43.8/linux, 5.44.0/freebsd, 5.44.0/linux(2)
+  1x t/00-load.t :: at t/00-load.t line 5.
+     5.8.9/freebsd
+
+Coordinator's reading: t/04-unresolvable.t (28x): main has db20228 "Resolve the unresolvable test hosts as absolute names": check that it covers every report. perl 5.8.9: declare the real minimum perl.
+
+Commits on main since 0.002 that touch a failing test file (may already cover a cause; confirm against the reports):
+t/04-unresolvable.t
+  db20228 Resolve the unresolvable test hosts as absolute names
+t/09-last-resort-synthesis.t
+  db20228 Resolve the unresolvable test hosts as absolute names
+
+Done: every cause either fixed here (test red before, green after) or shown to be fixed on main already (name the commit) or a genuine platform limit (skip with reason, only there). Full suite green.
+
+2026-12-04 09:48 WIP ct-1204: cause 1 (28x t/04 + t/09 test 11): all 28 reports from one smoker (srezic, uid 1023); the search domain bbbike.org has a wildcard record: this-host-does-not-exist.invalid resolves via the search list to 83.243.59.82 (port 80 open), so the connection succeeds and $@ stays empty; test.invalid likewise. The absolute names (trailing dot, db20228) get NXDOMAIN there. Same hosts PASS in other smoker sessions: resolver config per run, not code. Cause 2 (5.8.9, t/00-load.t): the // operator in lib (line 98 in 0.002); perlver: // (4x in lib) is the only construct above 5.8, t/ is 5.8-clean.
+
+2026-12-04 09:52 Decision cause 2 (ct-1204): declare the floor, requires perl 5.010, instead of rewriting the four // for 5.8. Why: (1) the newest IO::Socket::IP (0.44, also 0.42+) declares perl 5.014 itself, so a fresh 5.8 install fails in the dependency anyway, only a preinstalled <=0.41 works; (2) the fleet declares perl floors (5.010..5.040) and the house code uses //; a rewrite without a 5.8 CI would silently regress with the next //. Also list parent in the cpanfile: core only from 5.10.1, so 5.010 needs it declared. Cause 1: verified fixed on main by db20228 (0.002 tests red under LOCALDOMAIN=localtest.me, main tests green there and under LOCALDOMAIN=bbbike.org). Also found: _detect_nat64_prefix resolves ipv4only.arpa without a trailing dot and does not check the well-known 192.0.0.170/171 in the answer (RFC 7050 3); under a wildcard search domain with AAAA (LOCALDOMAIN=localtest.me) it reports :: as NAT64 prefix. Not in the reports, not fixed.
+
+2026-12-04 10:05 WIP ct-1204: floor verified. perl:5.8 container (5.8.9, IO::Socket::IP 0.41 from BackPAN; a fresh cpanm of IO::Socket::IP fails there: 0.44 not in range 5.014): suite red with the reported "delete argument is not a HASH or ARRAY element", built Makefile.PL stops with "Perl v5.10.0 required" (NA, not FAIL). perl:5.10 container (5.10.1): prove -lr t green, Files=14 Tests=76. System perl 5.40: prove -lr t green, Files=14 Tests=76, live test skipped. dzil build: META runtime requires perl 5.010 and parent; Makefile.PL use 5.010 + MIN_PERL_VERSION. Tree: cpanfile + Changes, commit pending (release-manager).
+
+2026-12-04 10:06 Done ct-1204. Cause 1 (28x t/04-unresolvable.t + t/09 test 11): fixed on main by db20228 (absolute test names); wildcard search domain of the smoker confirmed, 0.002 tests red / main tests green under LOCALDOMAIN=localtest.me, green under LOCALDOMAIN=bbbike.org. No commit needed. Cause 2 (1x perl 5.8.9, t/00-load.t): commit 87b4bc1 "Declare perl 5.010 as the minimum version (k7)" on branch ct-1204 (cpanfile: perl 5.010 + parent; Changes entry). 5.8 container red / NA via Makefile.PL, 5.10.1 container green, 5.40 green (Files=14, Tests=76, live test skipped). Main unchanged since branch (66dbb2a), no rebase needed.
