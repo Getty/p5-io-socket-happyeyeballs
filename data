@@ -1,0 +1,27 @@
+---
+class: standard
+completed: 2026-12-06T11:10:47Z
+created: 2026-12-06T11:04:08Z
+id: 8
+priority: high
+started: 2026-12-06T11:10:47Z
+status: done
+tags:
+- windows
+- bug
+title: 'Windows: non-blocking connect fails (WSAEWOULDBLOCK, not EINPROGRESS); t/02
+  then hangs on the forked server'
+updated: 2026-12-06T11:10:47Z
+---
+
+Pre-release smoke on Windows (Strawberry 5.42.3): t/02-connect-local.t fails "Connect failed: Cannot connect to 127.0.0.1:<port>: all attempts failed", then the test never ends (killed after 4 h). CPAN Testers has no Windows report for any release, consistent with Windows smokers timing out.
+
+Cause in lib: _start_connect accepts only $! == EINPROGRESS after the non-blocking CORE::connect. Winsock reports a pending non-blocking connect as WSAEWOULDBLOCK (Errno EWOULDBLOCK on Win32 perls), so every attempt is treated as an immediate failure: the module cannot connect on Windows at all. Also check the wait side: on Winsock a failed non-blocking connect is signalled in the exception set of select(), not the write set, so a refused attempt may only end at Timeout (t/03).
+
+The hang: the test server is a fork child (a pseudo-process on Windows) blocked in accept; kill TERM does not interrupt it, waitpid waits forever.
+
+Done: connect works on Windows (pending connect accepted for EINPROGRESS and EWOULDBLOCK, failure detection via the exception set where Winsock needs it), the test servers end on Windows (no fork-child blocked in accept, or one that is reliably stopped), a Linux test that drives the EWOULDBLOCK branch (fails before the fix), Linux suite green. The hub runs the Windows check.
+
+c6bc778 on ct-1206f. Cause: _start_connect accepted only EINPROGRESS after CORE::connect; Winsock gives EWOULDBLOCK, so each attempt counted as failed. Fix: _connect_pending accepts EWOULDBLOCK when WINSOCK (MSWin32); select() also watches the exception set (failed connect on Winsock). Test servers t/02,07,08 are in-process, no fork/kill. t/13-winsock.t drives both branches via _connect/_select seams; red vs old lib only via seam-hit assertion, mutations of the new lib turn t/13 red by behaviour. Linux: 15 files, 82 tests green. Windows run: hub.
+
+ready for review, c6bc778
