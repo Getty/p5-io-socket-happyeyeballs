@@ -317,11 +317,14 @@ sub _attempt_connections {
     # Start a new connection attempt if it's time
     if ($addr_idx < @$addresses && $now >= $next_attempt_time) {
       my $addr = $addresses->[$addr_idx++];
-      my $sock = _start_connect($addr, $args);
+      my ($sock, $connected) = _start_connect($addr, $args);
 
       if ($sock) {
-        # Check if already connected (localhost etc.)
-        if ($sock->connected) {
+        # Only connect() itself returning true counts as connected at once.
+        # connected() asks getpeername, which Winsock answers while the
+        # connect is still pending: everything else goes through select()
+        # and SO_ERROR.
+        if ($connected) {
           _cleanup_pending(\@pending);
           _restore_blocking($sock, $args);
           return $sock;
@@ -403,7 +406,7 @@ sub _start_connect {
   my $rv = _connect($sock, $addr->{addr});
   if ($rv) {
     # Connected immediately
-    return $sock;
+    return ($sock, 1);
   }
   if (_connect_pending($!)) {
     # Connection in progress — this is the normal non-blocking case

@@ -40,7 +40,7 @@ $sock = IO::Socket::HappyEyeballs->new(
 
 SKIP: {
   skip 'no connection', 1 unless $sock;
-  is($sock->blocking, 0, 'Blocking => 0 gives non-blocking socket');
+  ok(!$sock->blocking, 'Blocking => 0 gives non-blocking socket');
   $sock->close;
 }
 
