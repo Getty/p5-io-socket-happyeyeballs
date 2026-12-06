@@ -4,7 +4,7 @@ package IO::Socket::HappyEyeballs;
 use strict;
 use warnings;
 use Carp;
-use Errno qw( EINPROGRESS ECONNREFUSED EISCONN );
+use Errno qw( EINPROGRESS EWOULDBLOCK ECONNREFUSED EISCONN );
 use IO::Socket::IP;
 use Socket qw(
   getaddrinfo getnameinfo pack_sockaddr_in6 unpack_sockaddr_in6
@@ -37,6 +37,25 @@ my $_override_active;
 # Every timing in the attempt loop runs on this clock, in fractional seconds:
 # the attempt delay, the Timeout and the select() wait all share it.
 sub _now { Time::HiRes::time() }
+
+# Winsock differs from BSD sockets in two places the attempt loop touches: a
+# pending non-blocking connect() reports WSAEWOULDBLOCK (EWOULDBLOCK) instead
+# of EINPROGRESS, and a failed one is signalled in the exception set of
+# select(), not in the write set.
+our $WINSOCK = $^O eq 'MSWin32' ? 1 : 0;
+
+# The two seams below exist so the tests can drive the Winsock behaviour from
+# a Linux host.
+sub _connect { CORE::connect($_[0], $_[1]) }
+
+sub _select { IO::Select->select(@_) }
+
+sub _connect_pending {
+  my ($err) = @_;
+  return 1 if $err == EINPROGRESS;
+  return 1 if $WINSOCK && $err == EWOULDBLOCK;
+  return 0;
+}
 
 sub import {
   my ($class, @args) = @_;
@@ -334,27 +353,32 @@ sub _attempt_connections {
       $wait_time = 0 if $wait_time < 0;
     }
 
-    # select() for writable (connected) sockets
-    my @ready = IO::Select->select(undef, $select, undef, $wait_time);
+    # select() for writable (connected) sockets. Winsock reports a failed
+    # connect in the exception set, so both sets are watched.
+    my @ready = _select(undef, $select, $select, $wait_time);
 
-    if (@ready && $ready[1]) {
-     for my $sock (@{$ready[1]}) {
+    my %done;
+    for my $sock (@{ $ready[1] || [] }, @{ $ready[2] || [] }) {
+      next if $done{ fileno $sock }++;
+      next unless grep { $_->[0] == $sock } @pending;
+
       # Check if the connection actually succeeded
       my $err = $sock->sockopt(SO_ERROR);
-      if ($err == 0) {
+      my $writable = grep { $_ == $sock } @{ $ready[1] || [] };
+      if ($err == 0 && $writable) {
         # Success! Clean up all other pending sockets
         my @others = grep { $_->[0] != $sock } @pending;
         _cleanup_pending(\@others);
         _restore_blocking($sock, $args);
 
         return $sock;
-      } else {
+      } elsif ($err != 0) {
         # This connection failed, remove it
         $select->remove($sock);
         $sock->close;
         @pending = grep { $_->[0] != $sock } @pending;
       }
-     }
+      # No error and not writable: an exception that is no connect failure
     }
   }
 
@@ -376,12 +400,12 @@ sub _start_connect {
 
   $sock->blocking(0);
 
-  my $rv = CORE::connect($sock, $addr->{addr});
+  my $rv = _connect($sock, $addr->{addr});
   if ($rv) {
     # Connected immediately
     return $sock;
   }
-  if ($! == EINPROGRESS) {
+  if (_connect_pending($!)) {
     # Connection in progress — this is the normal non-blocking case
     return $sock;
   }

@@ -3,34 +3,27 @@ use strict;
 use warnings;
 use Test::More;
 
-eval { require Net::EmptyPort; 1 }
-  or plan skip_all => 'Net::EmptyPort required';
-
 use IO::Socket::INET;
 use IO::Socket::IP;
 
-# Start a simple TCP server
-my $port = Net::EmptyPort::empty_port();
+# The server lives in this process: connections wait in the listen backlog,
+# so no forked child is needed (it could not be stopped on Windows).
+my $server = IO::Socket::INET->new(
+  LocalAddr => '127.0.0.1',
+  LocalPort => 0,
+  Listen    => 5,
+  ReuseAddr => 1,
+  Proto     => 'tcp',
+) or plan skip_all => "Cannot create server: $!";
+my $port = $server->sockport;
 
-my $server_pid = fork();
-if ($server_pid == 0) {
-  my $server = IO::Socket::INET->new(
-    LocalAddr => '127.0.0.1',
-    LocalPort => $port,
-    Listen    => 5,
-    ReuseAddr => 1,
-    Proto     => 'tcp',
-  ) or die "Cannot create server: $!";
-
-  while (my $client = $server->accept) {
-    my $line = <$client>;
-    print $client "OK:$line" if defined $line;
-    $client->close;
-  }
-  exit 0;
+# Answer the next connection in the backlog, if it sends a line
+sub answer_one {
+  my $client = $server->accept or return;
+  my $line = <$client>;
+  print $client "OK:$line" if defined $line;
+  $client->close;
 }
-
-sleep 1;
 
 # Before override: IO::Socket::IP->new works normally
 my $sock1 = IO::Socket::IP->new(
@@ -58,6 +51,7 @@ SKIP: {
   ok($sock2->connected, 'socket is connected via override');
 
   print $sock2 "test\n";
+  answer_one() for 1 .. 2;   # the closed plain IO::Socket::IP connection, then this one
   my $resp = <$sock2>;
   is($resp, "OK:test\n", 'data exchange works through override');
 
@@ -96,8 +90,5 @@ my $udp = IO::Socket::IP->new(
 );
 ok($udp, 'UDP socket still works normally (not intercepted)');
 $udp->close if $udp;
-
-kill 'TERM', $server_pid;
-waitpid($server_pid, 0);
 
 done_testing;

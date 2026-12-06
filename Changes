@@ -1,5 +1,10 @@
 {{$NEXT}}
 
+  - Connecting works on Windows: a pending non-blocking connect (reported
+    there as EWOULDBLOCK, not EINPROGRESS) is waited for, and a refused
+    attempt, which Winsock signals in the exception set of select(), ends
+    at once instead of at the Timeout. The test servers no longer fork, so
+    the suite ends on Windows
   - Declare perl 5.010 as the minimum (the module uses the defined-or
     operator) and parent as a requirement, so an older perl declines the
     install instead of failing the tests
