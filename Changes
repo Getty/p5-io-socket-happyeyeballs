@@ -1,13 +1,12 @@
 {{$NEXT}}
 
-  - Connecting works on Windows: a pending non-blocking connect is waited
-    for until select() and SO_ERROR report its result, so a refused attempt
-    fails instead of being returned as a connected socket (Winsock answers
-    getpeername while the connect is still pending). The test suite runs on
-    Windows
+  - Connecting works on Windows: a pending non-blocking connect counts as
+    connected once select() reports it writable and SO_ERROR is 0, and a
+    refused attempt fails as soon as Winsock reports it. The test suite runs
+    on Windows
   - Declare perl 5.010 as the minimum (the module uses the defined-or
     operator) and parent as a requirement, so an older perl declines the
-    install instead of failing the tests
+    install
   - The tests for unresolvable hosts use absolute names (a trailing dot), so
     they pass on hosts whose resolver search domain has a wildcard DNS record
     (GitHub issue 1)
