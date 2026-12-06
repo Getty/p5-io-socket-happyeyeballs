@@ -1,0 +1,26 @@
+---
+class: standard
+completed: 2026-12-06T15:34:12Z
+created: 2026-12-06T15:31:46Z
+id: 10
+priority: high
+started: 2026-12-06T15:34:12Z
+status: done
+tags:
+- windows
+- tests
+- bug
+title: 't/13 on real Windows: the Linux model of Winsock waits for the Timeout'
+updated: 2026-12-06T15:34:12Z
+---
+
+Windows check after k9 (Strawberry 5.42): everything green but t/13-winsock.t test 5, "a failure reported in the exception set ends the attempt, not the Timeout": 8.0 s, the full Timeout.
+
+t/13 replaces `_select` with a Linux model of Winsock: it selects on the write set only and sorts the ready sockets by `connected`. On real Windows a refused connect never shows up in the write set (it appears after about 2 s in the exception set), so the model waits for the Timeout. On Windows the real `_select` and `_connect` already are Winsock; t/03, t/11 and t/14 pass there with them.
+
+Done when:
+- t/13 models Winsock only where the OS is not Winsock; on MSWin32 it runs the same checks against the real `_select`/`_connect` (counting the `_connect` calls without changing errno is fine).
+- Linux suite green (the model stays in force there).
+- Changes untouched unless the existing Windows line needs it.
+
+Commit b239dba on ct-1206l. t/13 models Winsock only off MSWin32; on Windows the real _select/_connect run, _connect wrapped only to count (errno untouched). Linux suite green (16 files, 84 tests, offline). No red proof under Linux possible (Windows-only change); Windows rerun is the hub's. Changes untouched.
