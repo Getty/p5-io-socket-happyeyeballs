@@ -1,0 +1,30 @@
+---
+class: standard
+completed: 2026-12-06T14:55:21Z
+created: 2026-12-06T12:25:16Z
+id: 9
+priority: high
+started: 2026-12-06T14:55:21Z
+status: done
+tags:
+- windows
+- bug
+title: 'Windows: a refused connect returns a socket (connected() is true while the
+  connect is pending)'
+updated: 2026-12-06T14:55:21Z
+---
+
+Windows check of the k8 fix (Strawberry 5.42): t/03, t/11 and t/13 still fail, t/07 too.
+
+Probe on the Windows host:
+- Right after the non-blocking connect (WSAEWOULDBLOCK) `_attempt_connections` asks `$sock->connected`. IO::Socket::IP::connected is `defined getpeername`, and Winsock fills in the peer address as soon as connect() is called, while the connect is still pending. So a pending connect to a closed port is returned as connected (connected=1, peerport set) and new() hands back a dead socket.
+- With connected() forced false, the k8 path works: a listening port shows up in the write set with SO_ERROR 0; a closed port shows up after about 2 s in the exception set with SO_ERROR 10061 and new() fails with "all attempts failed".
+- t/07: on Win32 IO::Socket::blocking() reports a non-blocking socket as the empty string, not 0, so `is($sock->blocking, 0)` fails although the socket is non-blocking.
+
+Done when:
+- The attempt loop treats a socket as connected immediately only when connect() itself returned true; everything else goes through select() and SO_ERROR.
+- A test drives the Winsock behaviour on Linux (connected()/getpeername true while pending) and is red against the current lib.
+- t/07 checks non-blocking in a form that holds on Win32 too.
+- Suite green on Linux; Changes line by the result for Windows users.
+
+f308b25 on branch ct-1206i. Why it hits Windows: Winsock answers getpeername while connect is pending, so connected() was true for a refused connect; the loop now trusts only connect()'s own return value, everything else goes via select()/SO_ERROR. t/14 (connected() forced true) is red against old lib, green now; t/07 uses ok(!blocking). Linux suite 84 tests green, live test skipped. Windows rerun is the hub's.
